@@ -3,6 +3,16 @@ import { supabase } from '@/lib/customSupabaseClient';
 import { useToast } from '@/components/ui/use-toast';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 
+const REALTIME_TABLES = [
+    'properties',
+    'commercial_activities',
+    'potential_activities',
+    'potential_tobacconists',
+    'telemarketing_contacts',
+    'appointments',
+    'agents',
+];
+
 const DataContext = createContext();
 
 export const useData = () => useContext(DataContext);
@@ -301,6 +311,91 @@ export const DataProvider = ({ children }) => {
             setter(prev => prev.filter(item => item.id !== recordId));
         }
     };
+
+    // Realtime subscription + fallback (focus/visibility + polling leggero)
+    useEffect(() => {
+        if (!user || !userRole) return;
+
+        // Refetch di una singola tabella bypassando la cache; no-op se non è tra quelle caricate per ruolo.
+        const refetchTable = (tableName) => {
+            const config = tableConfigMap.current[tableName];
+            if (!config) return;
+            const tablesForRole = ['agents', 'configurations', 'documents'];
+            if (['admin', 'agente', 'telemarketing', 'super_admin'].includes(userRole)) {
+                tablesForRole.push('properties', 'commercial_activities', 'potential_tobacconists', 'potential_activities', 'appointments', 'telemarketing_contacts');
+            }
+            if (!tablesForRole.includes(tableName)) return;
+            // Forza il refetch ignorando la cache (fetchTable applica già deduplica in-flight)
+            lastFetchedAt.current[tableName] = 0;
+            fetchTable(tableName, true).catch((err) => {
+                console.warn(`[realtime] refetch ${tableName} fallito:`, err?.message || err);
+            });
+        };
+
+        // Debounce per tabella: coalesca burst di eventi e evita doppioni con update/add locali.
+        const debounceTimers = {};
+        const scheduleRefetch = (tableName) => {
+            if (!tableName) return;
+            if (debounceTimers[tableName]) clearTimeout(debounceTimers[tableName]);
+            debounceTimers[tableName] = setTimeout(() => {
+                delete debounceTimers[tableName];
+                refetchTable(tableName);
+            }, 700);
+        };
+
+        // Subscription Realtime (best-effort). Se non abilitata, l'app continua normalmente.
+        let channel;
+        try {
+            channel = supabase.channel(`crm-data-${user.id}`);
+            REALTIME_TABLES.forEach((tableName) => {
+                channel.on(
+                    'postgres_changes',
+                    { event: '*', schema: 'public', table: tableName },
+                    () => scheduleRefetch(tableName)
+                );
+            });
+            channel.subscribe((status) => {
+                    if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+                        console.warn('[realtime] subscription non attiva:', status, '(fallback polling/focus attivo)');
+                    }
+                });
+        } catch (err) {
+            console.warn('[realtime] impossibile attivare la subscription, uso solo fallback:', err?.message || err);
+            channel = null;
+        }
+
+        // Fallback: refetch al ritorno focus/visibilità + polling leggero solo a pagina visibile.
+        const refetchRelevant = () => {
+            if (document.visibilityState !== 'visible') return;
+            REALTIME_TABLES.forEach((tbl) => refetchTable(tbl));
+        };
+
+        const handleFocus = () => refetchRelevant();
+        const handleVisibility = () => {
+            if (document.visibilityState === 'visible') refetchRelevant();
+        };
+
+        window.addEventListener('focus', handleFocus);
+        document.addEventListener('visibilitychange', handleVisibility);
+
+        const pollId = setInterval(() => {
+            if (document.visibilityState === 'visible') refetchRelevant();
+        }, 30000);
+
+        return () => {
+            window.removeEventListener('focus', handleFocus);
+            document.removeEventListener('visibilitychange', handleVisibility);
+            clearInterval(pollId);
+            Object.values(debounceTimers).forEach(clearTimeout);
+            if (channel) {
+                try {
+                    supabase.removeChannel(channel);
+                } catch (err) {
+                    console.warn('[realtime] errore cleanup channel:', err?.message || err);
+                }
+            }
+        };
+    }, [user, userRole, fetchTable]);
 
     const value = {
         agents,

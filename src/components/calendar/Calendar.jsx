@@ -19,6 +19,34 @@ const localizer = dateFnsLocalizer({
   locales,
 });
 
+const fullName = (...parts) => parts.filter((p) => typeof p === 'string' && p.trim()).join(' ').trim();
+
+const getClientLabel = (record, recordType, agentName) => {
+  if (!record) return agentName ? `Cliente di ${agentName}` : 'Cliente';
+
+  let name = '';
+  if (recordType === 'Immobile' || recordType === 'Attività Commerciale') {
+    name = fullName(record.nome_proprietario, record.cognome_proprietario);
+  } else if (recordType === 'Potenziale Tabaccheria' || recordType === 'Potenziale Acquirente/Venditore') {
+    name = fullName(record.nome, record.cognome);
+  } else if (recordType === 'Telemarketing') {
+    name = record.nome_azienda || fullName(record.nome, record.cognome);
+  }
+
+  const fallbacks = [
+    name,
+    record.codice,
+    record.numero_rivendita ? `Riv. ${record.numero_rivendita}` : '',
+    record.citta,
+    record.title,
+    agentName ? `Cliente di ${agentName}` : '',
+    'Cliente',
+  ];
+
+  const found = fallbacks.find((v) => typeof v === 'string' && v.trim().length > 0);
+  return (found || 'Cliente').trim();
+};
+
 const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
   const { 
     activities, 
@@ -32,6 +60,8 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
   const { user, userRole } = useAuth();
   const [view, setView] = useState('agenti');
 
+  const showClientLabel = !['admin', 'super_admin'].includes(userRole);
+
   const agentMap = useMemo(() => {
     return agents.reduce((acc, agent) => {
       acc[agent.id] = agent;
@@ -42,6 +72,24 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
   const events = useMemo(() => {
     let allEvents = [];
     const getRole = (id) => agentMap[id]?.role;
+    const eventLabel = (tag, record, recordType, agentName) => {
+      const subject = showClientLabel ? getClientLabel(record, recordType, agentName) : (agentName || 'N/A');
+      return `${tag}: ${subject}`;
+    };
+
+    // Lookup per risolvere il cliente collegato agli appuntamenti (dati già in memoria)
+    const recordLookup = new Map();
+    const indexRecord = (record, tableName, recordType) => {
+      if (!record?.id) return;
+      // related_table puo contenere nome tabella o etichetta tipo: indicizza entrambi
+      recordLookup.set(`${tableName}:${record.id}`, { record, recordType });
+      recordLookup.set(`${recordType}:${record.id}`, { record, recordType });
+    };
+    properties.forEach((r) => indexRecord(r, 'properties', 'Immobile'));
+    activities.forEach((r) => indexRecord(r, 'commercial_activities', 'Attività Commerciale'));
+    potentialTobacconists.forEach((r) => indexRecord(r, 'potential_tobacconists', 'Potenziale Tabaccheria'));
+    potentialActivities.forEach((r) => indexRecord(r, 'potential_activities', 'Potenziale Acquirente/Venditore'));
+    telemarketing.forEach((r) => indexRecord(r, 'telemarketing_contacts', 'Telemarketing'));
 
     // IMMOBILI
     properties.forEach(prop => {
@@ -49,7 +97,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       const resource = { ...prop, recordType: 'Immobile' };
       if (prop.scadenza_mandato) {
         allEvents.push({
-          title: `Scad. Mandato: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Scad. Mandato', prop, 'Immobile', agent?.name),
           start: new Date(prop.scadenza_mandato),
           end: new Date(prop.scadenza_mandato),
           allDay: true,
@@ -61,7 +109,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       }
       if (prop.data_richiamo) {
         allEvents.push({
-          title: `Richiamo Immobile: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Richiamo Immobile', prop, 'Immobile', agent?.name),
           start: new Date(prop.data_richiamo),
           end: new Date(prop.data_richiamo),
           allDay: true,
@@ -79,7 +127,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       const resource = { ...activity, recordType: 'Attività Commerciale' };
       if (activity.scadenza_mandato) {
         allEvents.push({
-          title: `Scad. Mandato: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Scad. Mandato', activity, 'Attività Commerciale', agent?.name),
           start: new Date(activity.scadenza_mandato),
           end: new Date(activity.scadenza_mandato),
           allDay: true,
@@ -91,7 +139,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       }
       if (activity.data_richiamo) {
         allEvents.push({
-          title: `Richiamo Attività: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Richiamo Attività', activity, 'Attività Commerciale', agent?.name),
           start: new Date(activity.data_richiamo),
           end: new Date(activity.data_richiamo),
           allDay: true,
@@ -109,7 +157,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       const resource = { ...pt, recordType: 'Potenziale Tabaccheria' };
       if (pt.data_presa_in_carico) {
         allEvents.push({
-          title: `Presa Carico: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Presa Carico', pt, 'Potenziale Tabaccheria', agent?.name),
           start: new Date(pt.data_presa_in_carico),
           end: new Date(pt.data_presa_in_carico),
           allDay: true,
@@ -121,7 +169,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       }
       if (pt.data_ultimo_richiamo) {
         allEvents.push({
-          title: `Richiamo Tabaccheria: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Richiamo Tabaccheria', pt, 'Potenziale Tabaccheria', agent?.name),
           start: new Date(pt.data_ultimo_richiamo),
           end: new Date(pt.data_ultimo_richiamo),
           allDay: true,
@@ -140,7 +188,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       const resource = { ...pa, recordType: 'Potenziale Acquirente/Venditore' };
       if (pa.data_richiamo) {
         allEvents.push({
-          title: `Richiamo Potenziale: ${agent?.name || 'N/A'}`,
+          title: eventLabel('Richiamo Potenziale', pa, 'Potenziale Acquirente/Venditore', agent?.name),
           start: new Date(pa.data_richiamo),
           end: new Date(pa.data_richiamo),
           allDay: true,
@@ -152,12 +200,12 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
       }
     });
 
-    // TELEMARKETING
+    // TELEMARKETING (comportamento invariato: mostra già il cliente)
     telemarketing.forEach(tm => {
         const resource = { ...tm, recordType: 'Telemarketing' };
         if (tm.data_ultimo_richiamo) {
             allEvents.push({
-                title: `Richiamo TMK: ${tm.nome_azienda || tm.nome}`,
+                title: `Richiamo TMK: ${getClientLabel(tm, 'Telemarketing')}`,
                 start: new Date(tm.data_ultimo_richiamo),
                 end: new Date(tm.data_ultimo_richiamo),
                 allDay: true,
@@ -173,8 +221,21 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
     appointments.forEach(appointment => {
       const agent = agentMap[appointment.agente_id];
       const resource = { ...appointment, recordType: 'Appuntamento' };
+      let title = appointment.title;
+      if (showClientLabel) {
+        const linked = appointment.related_record_id && appointment.related_table
+          ? recordLookup.get(`${appointment.related_table}:${appointment.related_record_id}`)
+          : null;
+        if (linked) {
+          title = `Appuntamento: ${getClientLabel(linked.record, linked.recordType, agent?.name)}`;
+        } else if (typeof appointment.title === 'string' && appointment.title.trim()) {
+          title = appointment.title; // titolo libero, nessun cliente risolvibile
+        } else {
+          title = `Appuntamento: ${getClientLabel(null, 'Appuntamento', agent?.name)}`;
+        }
+      }
       allEvents.push({
-        title: appointment.title,
+        title,
         start: new Date(appointment.start_time),
         end: new Date(appointment.end_time),
         allDay: false,
@@ -224,8 +285,8 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
 
             const res = e.resource || {};
             const fieldsToCheck = [
-                'codice', 'numero', 'nome', 'cognome', 'citta', 'indirizzo', 'zona', 
-                'title', 'note', 'luogo', 'numero_rivendita', 'nome_azienda'
+                'codice', 'numero', 'nome', 'cognome', 'nome_proprietario', 'cognome_proprietario',
+                'citta', 'indirizzo', 'zona', 'title', 'note', 'luogo', 'numero_rivendita', 'nome_azienda'
             ];
             
             return fieldsToCheck.some(field => check(res[field]));
@@ -233,7 +294,7 @@ const CustomCalendar = ({ onEventClick, searchTerm = '' }) => {
     }
 
     return filteredEvents;
-  }, [activities, properties, potentialTobacconists, potentialActivities, telemarketing, appointments, agentMap, user, userRole, view, searchTerm]);
+  }, [activities, properties, potentialTobacconists, potentialActivities, telemarketing, appointments, agentMap, user, userRole, view, searchTerm, showClientLabel]);
 
   const eventStyleGetter = (event) => {
     let backgroundColor = event.color;
