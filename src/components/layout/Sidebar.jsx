@@ -14,7 +14,8 @@ import {
   ShoppingBag,
   Shield,
   X,
-  DatabaseZap
+  DatabaseZap,
+  Target
 } from 'lucide-react';
 import { useAuth } from '@/contexts/SupabaseAuthContext';
 
@@ -24,6 +25,7 @@ const Sidebar = ({ isSidebarOpen, setSidebarOpen }) => {
   const navItems = [
     { icon: LayoutDashboard, label: 'Dashboard', path: '/dashboard', roles: ['admin', 'agente', 'telemarketing', 'super_admin'] },
     { icon: Calendar, label: 'Calendario', path: '/calendar', roles: ['admin', 'agente', 'telemarketing', 'super_admin'] },
+    { icon: Target, label: 'Piano Organizzazione', path: '/piano-organizzazione', roles: ['admin', 'super_admin'] },
     { icon: Map, label: 'Mappa', path: '/map', roles: ['admin', 'agente', 'telemarketing', 'super_admin'] },
     { icon: Store, label: 'Attività Commerciali', path: '/activities', roles: ['admin', 'agente', 'telemarketing', 'super_admin'] },
     { icon: Building2, label: 'Immobili', path: '/properties', roles: ['admin', 'agente', 'telemarketing', 'super_admin'] },

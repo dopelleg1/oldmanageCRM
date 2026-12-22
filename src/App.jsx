@@ -3,6 +3,7 @@ import { BrowserRouter as Router, Routes, Route, Navigate, Outlet } from 'react-
 import Layout from '@/components/layout/Layout';
 import DashboardPage from '@/pages/DashboardPage';
 import CalendarPage from '@/pages/CalendarPage';
+import PianoOrganizzazionePage from '@/pages/PianoOrganizzazionePage';
 import MapPage from '@/pages/MapPage';
 import ActivitiesPage from '@/pages/ActivitiesPage';
 import CommercialActivitiesPage from '@/pages/CommercialActivitiesPage';
@@ -102,7 +103,11 @@ function App() {
                   <Route path="/map" element={<MapPage />} />
                 </Route>
                 
-                 <Route element={<ProtectedRoute allowedRoles={['admin', 'agente', 'telemarketing', 'super_admin']}><ProtectedLayout /></ProtectedRoute>}>
+                 <Route element={<ProtectedRoute allowedRoles={['admin', 'super_admin']}><ProtectedLayout /></ProtectedRoute>}>
+                  <Route path="/piano-organizzazione" element={<PianoOrganizzazionePage />} />
+                </Route>
+
+                <Route element={<ProtectedRoute allowedRoles={['admin', 'agente', 'telemarketing', 'super_admin']}><ProtectedLayout /></ProtectedRoute>}>
                   <Route path="/activities" element={<CommercialActivitiesPage />} />
                   <Route path="/commercial-activities" element={<CommercialActivitiesPage />} />
                   <Route path="/properties" element={<PropertiesPage />} />
